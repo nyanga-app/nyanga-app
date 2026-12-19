@@ -1186,11 +1186,27 @@ def open_title(urls: list[str], limiter: RateLimiter, title: str = "", key: str 
         if c.number != int(c.number):
             extras.setdefault((int(c.number), at[1]), {}).setdefault(rank, []).append(fmt_num(c.number))
     have, saw = set(downloaded), set(seen)
+    # Extras only one site lists, where at least two others list the chapters on both sides and no
+    # extras between them, are left out: fanfox once filed another series' chapters under Smoking
+    # Behind the Supermarket as 35.1-59.4. New ones at the end stay (the others haven't got that far),
+    # and so do any already in the user's files.
+    whole: dict[int, set[tuple[int, int]]] = {}
+    for rank, _, c, at in numbered:
+        if c.number == int(c.number):
+            whole.setdefault(rank, set()).add((int(c.number), at[1]))
+    for (num, season), by_site in list(extras.items()):
+        if len(by_site) > 1 or have.intersection(*by_site.values()):
+            continue
+        covering = [r for r, nums in whole.items() if r not in by_site and (num, season) in nums
+                    and any(n > num and s == season for n, s in nums)]
+        if len(covering) >= 2:
+            log.info("left out %s: only one site lists them", ", ".join(*by_site.values()))
+            del extras[(num, season)]
     pick = {group: min(by_site, key=lambda r: (-len(have.intersection(by_site[r])), -len(saw.intersection(by_site[r])), r))
             for group, by_site in extras.items()}
     chapters: dict[tuple[float, int], list[Chapter]] = {}
     volumes: dict[str, dict[tuple[float, int], int]] = {}
-    chosen = lambda rank, c, at: c.number == int(c.number) or pick[(int(c.number), at[1])] == rank
+    chosen = lambda rank, c, at: c.number == int(c.number) or pick.get((int(c.number), at[1])) == rank
     for rank, site, c, at in sorted(numbered, key=lambda n: not chosen(n[0], n[2], n[3])):
         if c.volume != NO_VOLUME:
             volumes.setdefault(site.name, {})[at] = c.volume
